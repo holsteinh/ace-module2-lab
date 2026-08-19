@@ -24,13 +24,40 @@ export function servePublicFiles () {
   }
 
   function verify (file: string, res: Response, next: NextFunction) {
-    if (file && (endsWithAllowlistedFileType(file) || (file === 'incident-support.kdbx'))) {
-      file = security.cutOffPoisonNullByte(file)
+    const cleanFile = security.cutOffPoisonNullByte(file)
 
-      challengeUtils.solveIf(challenges.directoryListingChallenge, () => { return file.toLowerCase() === 'acquisitions.md' })
-      verifySuccessfulPoisonNullByteExploit(file)
+    if (cleanFile.includes('/') || cleanFile.includes('\\') || cleanFile.includes('..')) {
+      res.status(403)
+      next(new Error('Directory traversal or invalid characters detected!'))
+      return
+    }
 
-      res.sendFile(path.resolve('ftp/', file))
+    const allowedFiles = [
+      'incident-support.kdbx',
+      'eastere.gg',
+      'package.json.bak',
+      'coupons_2013.md.bak',
+      'suspicious_errors.yml',
+      'encrypt.pyc'
+    ]
+
+    const isAllowedExtension = endsWithAllowlistedFileType(cleanFile)
+    const isExplicitlyAllowed = allowedFiles.includes(cleanFile.toLowerCase())
+
+    if (cleanFile && (isAllowedExtension || isExplicitlyAllowed)) {
+      const resolvedPath = path.resolve('ftp/', cleanFile)
+      const ftpPath = path.resolve('ftp/') + path.sep
+
+      if (!resolvedPath.startsWith(ftpPath) && resolvedPath !== path.resolve('ftp/')) {
+        res.status(403)
+        next(new Error('Directory traversal detected!'))
+        return
+      }
+
+      challengeUtils.solveIf(challenges.directoryListingChallenge, () => { return cleanFile.toLowerCase() === 'acquisitions.md' })
+      verifySuccessfulPoisonNullByteExploit(cleanFile)
+
+      res.sendFile(resolvedPath)
     } else {
       res.status(403)
       next(new Error('Only .md and .pdf files are allowed!'))
